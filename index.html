@@ -1,0 +1,438 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Excel 資料比對工具</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<style>
+  :root {
+    --bg: #f4f6f8;
+    --card: #ffffff;
+    --border: #d6dbe0;
+    --primary: #1F6B3B;
+    --primary-hover: #185530;
+    --text: #1f2933;
+    --muted: #6b7280;
+    --danger: #b91c1c;
+    --warning: #b45309;
+    --success: #166534;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 24px;
+    font-family: "Segoe UI", "Microsoft JhengHei", Arial, sans-serif;
+    background: var(--bg); color: var(--text); line-height: 1.5;
+  }
+  h1 { margin: 0 0 8px; font-size: 22px; }
+  .subtitle { color: var(--muted); margin-bottom: 20px; font-size: 14px; }
+  .step {
+    background: var(--card); border: 1px solid var(--border);
+    border-radius: 8px; padding: 18px 20px; margin-bottom: 16px;
+  }
+  .step-title { font-weight: 600; margin-bottom: 12px; display: flex; align-items: center; gap: 8px; }
+  .step-num {
+    background: var(--primary); color: #fff; width: 24px; height: 24px;
+    border-radius: 50%; display: inline-flex; align-items: center;
+    justify-content: center; font-size: 13px;
+  }
+  input[type="file"] { font-size: 14px; }
+  button {
+    background: var(--primary); color: #fff; border: 0;
+    padding: 8px 16px; border-radius: 6px; cursor: pointer; font-size: 14px;
+  }
+  button:hover { background: var(--primary-hover); }
+  button:disabled { background: #9ca3af; cursor: not-allowed; }
+  button.secondary { background: #fff; color: var(--text); border: 1px solid var(--border); }
+  button.secondary:hover { background: #f3f4f6; }
+  select, input[type="text"] {
+    padding: 6px 10px; border: 1px solid var(--border); border-radius: 4px;
+    font-size: 14px; font-family: inherit;
+  }
+  .file-row {
+    display: flex; align-items: center; gap: 12px; padding: 8px 0;
+    border-bottom: 1px dashed var(--border);
+  }
+  .file-row:last-child { border-bottom: 0; }
+  .file-name { flex: 1; font-size: 14px; }
+  .file-meta { color: var(--muted); font-size: 12px; }
+  .badge {
+    display: inline-block; padding: 2px 8px; border-radius: 10px;
+    background: #e5e7eb; font-size: 12px;
+  }
+  .badge.b { background: #dcfce7; color: var(--success); }
+  .badge.a { background: #dbeafe; color: #1e40af; }
+  .field-grid {
+    display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+    gap: 6px; margin-top: 8px;
+  }
+  .field-grid label {
+    font-size: 13px; padding: 4px 6px; border: 1px solid var(--border);
+    border-radius: 4px; background: #fafafa; cursor: pointer;
+  }
+  .field-grid label:hover { background: #f3f4f6; }
+  .options { display: flex; flex-wrap: wrap; gap: 14px; margin-top: 8px; font-size: 14px; }
+  .options label { cursor: pointer; }
+  .result-box {
+    background: #f9fafb; border: 1px solid var(--border); border-radius: 6px;
+    padding: 12px; margin-top: 12px; font-size: 14px;
+  }
+  .stat { display: inline-block; margin-right: 18px; }
+  .stat b { color: var(--primary); }
+  .warn { color: var(--warning); }
+  .err { color: var(--danger); }
+  .hint { color: var(--muted); font-size: 13px; margin-top: 6px; }
+  .actions { margin-top: 14px; display: flex; gap: 10px; flex-wrap: wrap; }
+  table.preview {
+    width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 13px;
+  }
+  table.preview th, table.preview td {
+    border: 1px solid var(--border); padding: 4px 8px; text-align: left;
+    white-space: nowrap; max-width: 200px; overflow: hidden; text-overflow: ellipsis;
+  }
+  table.preview th { background: #eef2f5; }
+  .scroll { overflow-x: auto; max-height: 320px; overflow-y: auto; }
+  .footer { margin-top: 24px; color: var(--muted); font-size: 12px; text-align: center; }
+</style>
+</head>
+<body>
+
+<h1>Excel 資料比對工具</h1>
+<div class="subtitle">把 A 來源檔的欄位依共同 key 對應、補進 B 主檔。B 順序完全保留,找不到對應填「無對應」。檔案只在你的瀏覽器處理,不會上傳任何伺服器。</div>
+
+<!-- Step 1 -->
+<div class="step">
+  <div class="step-title"><span class="step-num">1</span>上傳主檔 B(順序基準,僅一份)</div>
+  <input type="file" id="fileB" accept=".xlsx,.xls,.csv" />
+  <div id="bInfo" class="hint"></div>
+  <div id="bSheet" style="margin-top:8px; display:none;">
+    工作表:<select id="bSheetSel"></select>
+  </div>
+</div>
+
+<!-- Step 2 -->
+<div class="step">
+  <div class="step-title"><span class="step-num">2</span>上傳來源檔 A(可多份)</div>
+  <input type="file" id="fileA" accept=".xlsx,.xls,.csv" multiple />
+  <div id="aList"></div>
+  <div class="hint">多份 A 會自動合併;同一個 key 若有重複,以「先出現者」優先。</div>
+</div>
+
+<!-- Step 3 -->
+<div class="step">
+  <div class="step-title"><span class="step-num">3</span>設定對應</div>
+  <div id="keyArea" style="display:none;">
+    <div style="display:flex; flex-wrap:wrap; gap:14px; align-items:center;">
+      <div>
+        B 的 key 欄位:<select id="bKey"></select>
+      </div>
+      <div>
+        A 的 key 欄位:<select id="aKey"></select>
+      </div>
+    </div>
+    <div style="margin-top:14px;">
+      要從 A 帶入 B 的欄位(可複選):
+      <div id="aFields" class="field-grid"></div>
+    </div>
+    <div class="options">
+      <label><input type="checkbox" id="optTrim" checked /> 忽略前後空白</label>
+      <label><input type="checkbox" id="optCase" checked /> 忽略英文大小寫</label>
+      <label><input type="checkbox" id="optLoose" checked /> 數字鬆散比對(007=7=7.0)</label>
+    </div>
+  </div>
+  <div id="keyHint" class="hint">請先上傳 B 與至少一份 A。</div>
+</div>
+
+<!-- Step 4 -->
+<div class="step">
+  <div class="step-title"><span class="step-num">4</span>執行與下載</div>
+  <button id="runBtn" disabled>開始比對</button>
+  <button id="dlBtn" class="secondary" disabled>下載 Excel</button>
+  <div id="resultBox"></div>
+  <div id="previewBox"></div>
+</div>
+
+<div class="footer">純前端工具 / SheetJS 解析 / 不上傳檔案</div>
+
+<script>
+'use strict';
+
+const state = {
+  B: null,            // { name, workbook, sheetName, headers, rows }
+  As: [],             // [{ name, workbook, sheetName, headers, rows }]
+  resultRows: null,   // 比對後的列(陣列 of object)
+  resultHeaders: null
+};
+
+// ----- 工具 -----
+function normalize(v, opts) {
+  if (v === null || v === undefined) return '';
+  let s = String(v);
+  if (opts.trim) s = s.trim();
+  if (opts.loose) {
+    const num = Number(s.replace(/,/g,''));
+    if (!Number.isNaN(num) && s !== '' && /^-?\d+(\.\d+)?$/.test(s.replace(/,/g,''))) {
+      return String(num);
+    }
+  }
+  if (opts.case) s = s.toLowerCase();
+  return s;
+}
+
+function readWorkbook(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = e => {
+      try {
+        const data = new Uint8Array(e.target.result);
+        const wb = XLSX.read(data, { type: 'array' });
+        resolve(wb);
+      } catch (err) { reject(err); }
+    };
+    reader.onerror = reject;
+    reader.readAsArrayBuffer(file);
+  });
+}
+
+function sheetToRows(ws) {
+  // header:1 保留第一列當標題、空白填 null
+  const arr = XLSX.utils.sheet_to_json(ws, { header: 1, defval: null, raw: true });
+  if (arr.length === 0) return { headers: [], rows: [] };
+  const headers = arr[0].map((h, i) => h === null || h === undefined || String(h).trim() === '' ? `欄位${i+1}` : String(h));
+  const rows = arr.slice(1).map(r => {
+    const o = {};
+    headers.forEach((h, i) => { o[h] = (r[i] === undefined ? null : r[i]); });
+    return o;
+  });
+  return { headers, rows };
+}
+
+function refreshUI() {
+  // 顯示 A 清單
+  const aList = document.getElementById('aList');
+  aList.innerHTML = '';
+  state.As.forEach((a, idx) => {
+    const div = document.createElement('div');
+    div.className = 'file-row';
+    div.innerHTML = `
+      <span class="badge a">A</span>
+      <span class="file-name">${a.name}</span>
+      <span class="file-meta">工作表:</span>
+      <select data-idx="${idx}" class="a-sheet-sel"></select>
+      <span class="file-meta">${a.rows.length} 列</span>
+      <button class="secondary" data-remove="${idx}">移除</button>
+    `;
+    aList.appendChild(div);
+    const sel = div.querySelector('select');
+    a.workbook.SheetNames.forEach(n => {
+      const o = document.createElement('option'); o.value = n; o.textContent = n;
+      if (n === a.sheetName) o.selected = true;
+      sel.appendChild(o);
+    });
+    sel.addEventListener('change', e => {
+      a.sheetName = e.target.value;
+      const { headers, rows } = sheetToRows(a.workbook.Sheets[a.sheetName]);
+      a.headers = headers; a.rows = rows;
+      refreshUI();
+    });
+    div.querySelector('[data-remove]').addEventListener('click', () => {
+      state.As.splice(idx, 1); refreshUI();
+    });
+  });
+
+  // 是否顯示 key 設定
+  const ready = state.B && state.As.length > 0;
+  document.getElementById('keyArea').style.display = ready ? 'block' : 'none';
+  document.getElementById('keyHint').style.display = ready ? 'none' : 'block';
+  document.getElementById('runBtn').disabled = !ready;
+
+  if (ready) {
+    // B key 下拉
+    const bKey = document.getElementById('bKey');
+    const prevB = bKey.value;
+    bKey.innerHTML = '';
+    state.B.headers.forEach(h => {
+      const o = document.createElement('option'); o.value = h; o.textContent = h; bKey.appendChild(o);
+    });
+    if (state.B.headers.includes(prevB)) bKey.value = prevB;
+
+    // A key 下拉(取所有 A 的欄位聯集)
+    const aAllFields = Array.from(new Set(state.As.flatMap(a => a.headers)));
+    const aKey = document.getElementById('aKey');
+    const prevA = aKey.value;
+    aKey.innerHTML = '';
+    aAllFields.forEach(h => {
+      const o = document.createElement('option'); o.value = h; o.textContent = h; aKey.appendChild(o);
+    });
+    if (aAllFields.includes(prevA)) aKey.value = prevA;
+    else if (aAllFields.includes(bKey.value)) aKey.value = bKey.value;  // 預設找同名
+
+    // 要帶入的 A 欄位(扣掉 A key 自身)
+    const aFieldsDiv = document.getElementById('aFields');
+    const currentSelected = new Set(
+      Array.from(aFieldsDiv.querySelectorAll('input[type=checkbox]:checked')).map(c => c.value)
+    );
+    aFieldsDiv.innerHTML = '';
+    aAllFields.forEach(h => {
+      if (h === aKey.value) return;
+      const id = 'af_' + h;
+      const wrap = document.createElement('label');
+      const cb = document.createElement('input');
+      cb.type = 'checkbox'; cb.value = h; cb.id = id;
+      if (currentSelected.has(h) || currentSelected.size === 0) cb.checked = true;
+      wrap.appendChild(cb);
+      wrap.appendChild(document.createTextNode(' ' + h));
+      aFieldsDiv.appendChild(wrap);
+    });
+  }
+}
+
+// ----- 事件 -----
+document.getElementById('fileB').addEventListener('change', async e => {
+  const f = e.target.files[0]; if (!f) return;
+  const wb = await readWorkbook(f);
+  const sheetName = wb.SheetNames[0];
+  const { headers, rows } = sheetToRows(wb.Sheets[sheetName]);
+  state.B = { name: f.name, workbook: wb, sheetName, headers, rows };
+  document.getElementById('bInfo').textContent = `已載入:${f.name}(${rows.length} 列,${headers.length} 欄)`;
+  // 工作表切換
+  const sheetSel = document.getElementById('bSheetSel');
+  sheetSel.innerHTML = '';
+  wb.SheetNames.forEach(n => {
+    const o = document.createElement('option'); o.value = n; o.textContent = n;
+    if (n === sheetName) o.selected = true;
+    sheetSel.appendChild(o);
+  });
+  document.getElementById('bSheet').style.display = wb.SheetNames.length > 1 ? 'block' : 'none';
+  sheetSel.onchange = () => {
+    state.B.sheetName = sheetSel.value;
+    const r = sheetToRows(wb.Sheets[sheetSel.value]);
+    state.B.headers = r.headers; state.B.rows = r.rows;
+    document.getElementById('bInfo').textContent = `已載入:${f.name} / ${sheetSel.value}(${r.rows.length} 列,${r.headers.length} 欄)`;
+    refreshUI();
+  };
+  refreshUI();
+});
+
+document.getElementById('fileA').addEventListener('change', async e => {
+  for (const f of e.target.files) {
+    const wb = await readWorkbook(f);
+    const sheetName = wb.SheetNames[0];
+    const { headers, rows } = sheetToRows(wb.Sheets[sheetName]);
+    state.As.push({ name: f.name, workbook: wb, sheetName, headers, rows });
+  }
+  e.target.value = '';  // 允許重選同一檔
+  refreshUI();
+});
+
+document.getElementById('bKey')?.addEventListener && true;  // 沒事
+document.addEventListener('change', e => {
+  if (e.target.id === 'bKey' || e.target.id === 'aKey') refreshUI();
+});
+
+// ----- 執行比對 -----
+document.getElementById('runBtn').addEventListener('click', () => {
+  const opts = {
+    trim: document.getElementById('optTrim').checked,
+    case: document.getElementById('optCase').checked,
+    loose: document.getElementById('optLoose').checked
+  };
+  const bKey = document.getElementById('bKey').value;
+  const aKey = document.getElementById('aKey').value;
+  const aFields = Array.from(document.querySelectorAll('#aFields input[type=checkbox]:checked')).map(c => c.value);
+  if (!bKey || !aKey || aFields.length === 0) {
+    alert('請選擇 B 的 key、A 的 key,並至少勾選一個要帶入的 A 欄位。');
+    return;
+  }
+
+  // 建立 A 對應表:key -> 第一筆出現的列(以「先出現者優先」)
+  const map = new Map();
+  let dupCount = 0;
+  for (const a of state.As) {
+    for (const r of a.rows) {
+      const k = normalize(r[aKey], opts);
+      if (k === '') continue;
+      if (map.has(k)) { dupCount++; continue; }
+      // 只挑要的欄位
+      const picked = {};
+      for (const f of aFields) picked[f] = r[f] === undefined ? null : r[f];
+      map.set(k, picked);
+    }
+  }
+
+  // 結果欄位:B 原欄位 + A 帶入欄位(衝突時 A 加「(A)」)
+  const bHeaders = state.B.headers.slice();
+  const resHeaders = bHeaders.slice();
+  const aColMap = {};  // aField -> 實際輸出名
+  for (const f of aFields) {
+    let name = f;
+    if (resHeaders.includes(name)) name = name + '(A)';
+    aColMap[f] = name;
+    resHeaders.push(name);
+  }
+
+  // 開始比對
+  let hit = 0, miss = 0;
+  const out = state.B.rows.map(row => {
+    const o = {};
+    for (const h of bHeaders) o[h] = row[h];
+    const k = normalize(row[bKey], opts);
+    const matched = k === '' ? null : map.get(k);
+    if (matched) {
+      hit++;
+      for (const f of aFields) o[aColMap[f]] = matched[f];
+    } else {
+      miss++;
+      for (const f of aFields) o[aColMap[f]] = '無對應';
+    }
+    return o;
+  });
+
+  state.resultRows = out;
+  state.resultHeaders = resHeaders;
+
+  // 顯示統計
+  const rb = document.getElementById('resultBox');
+  rb.innerHTML = `
+    <div class="result-box">
+      <span class="stat">總列數:<b>${out.length}</b></span>
+      <span class="stat">成功對應:<b>${hit}</b></span>
+      <span class="stat">無對應:<b class="${miss>0?'warn':''}">${miss}</b></span>
+      <span class="stat">A 重複 key(略過):<b class="${dupCount>0?'warn':''}">${dupCount}</b></span>
+    </div>`;
+
+  // 預覽前 20 列
+  const pb = document.getElementById('previewBox');
+  let html = '<div class="scroll"><table class="preview"><thead><tr>';
+  resHeaders.forEach(h => { html += `<th>${h}</th>`; });
+  html += '</tr></thead><tbody>';
+  out.slice(0, 20).forEach(r => {
+    html += '<tr>';
+    resHeaders.forEach(h => {
+      const v = r[h];
+      html += `<td>${v === null || v === undefined ? '' : String(v)}</td>`;
+    });
+    html += '</tr>';
+  });
+  html += '</tbody></table></div>';
+  if (out.length > 20) html += `<div class="hint">僅顯示前 20 列預覽(共 ${out.length} 列)。</div>`;
+  pb.innerHTML = html;
+
+  document.getElementById('dlBtn').disabled = false;
+});
+
+// ----- 下載 -----
+document.getElementById('dlBtn').addEventListener('click', () => {
+  if (!state.resultRows) return;
+  const aoa = [state.resultHeaders].concat(
+    state.resultRows.map(r => state.resultHeaders.map(h => r[h] === undefined ? null : r[h]))
+  );
+  const ws = XLSX.utils.aoa_to_sheet(aoa);
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, '比對結果');
+  const today = new Date().toISOString().slice(0,10).replace(/-/g,'');
+  XLSX.writeFile(wb, `比對結果_${today}.xlsx`);
+});
+</script>
+</body>
+</html>
